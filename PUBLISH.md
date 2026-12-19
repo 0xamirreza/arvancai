@@ -21,22 +21,20 @@ npm requires **2FA** or a **granular access token** with publish permissions.
 npm publish --access public --otp=123456
 ```
 
-### Option B — granular token
+### Option B — granular access token (recommended without interactive OTP)
 
-1. https://www.npmjs.com/settings/~/tokens → Granular Access Token  
-2. Packages: **Read and write**, scope **All packages** (needed for first publish)  
-3. Enable **Bypass 2FA** if available and required for your account  
+1. `https://www.npmjs.com/settings/~/tokens` → **Generate New Token** → **Granular Access Token**
+2. Packages and scopes: **Only select packages and scopes** → `arvancai` → **Read and write**
+3. Enable **Bypass two-factor authentication (2FA)** (and make sure Package Access → Publishing access allows granular tokens with bypass 2FA)
 4. Configure and publish:
 
 ```bash
 npm config set //registry.npmjs.org/:_authToken=npm_XXX
-npm whoami
-npm publish --access public
+npm whoami --registry https://registry.npmjs.org/
+npm publish --access public --registry https://registry.npmjs.org/
 ```
 
 Never commit or paste tokens into chat. Revoke leaked tokens immediately.
-
-For CI, prefer [Trusted Publishing (OIDC)](https://docs.npmjs.com/trusted-publishers/).
 
 ## Full flow
 
