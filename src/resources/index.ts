@@ -84,7 +84,9 @@ export function registerResources(server: McpServer, client: ArvanCloudClient): 
       mimeType: "text/plain",
     },
     async (uri) => {
-      const res = await fetch("https://www.arvancloud.ir/fa/ips.txt");
+      const res = await fetch("https://www.arvancloud.ir/fa/ips.txt", {
+        signal: AbortSignal.timeout(client.timeoutMs),
+      });
       if (!res.ok) {
         throw new Error(`Failed to download IP list: HTTP ${res.status}`);
       }

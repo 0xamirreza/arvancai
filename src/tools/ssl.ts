@@ -10,7 +10,7 @@ export function registerSslTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Get SSL/HTTPS settings",
       description:
-        "[READ] Get domain SSL settings. Official: GET /cdn/4.0/domains/{domain}/ssl",
+        "Get SSL, HTTPS redirect, TLS version, and HSTS settings for a CDN domain. Returns the current edge TLS configuration. Inspect this before calling update_ssl_settings.",
       inputSchema: z.object({ domain: DomainNameSchema }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
@@ -32,17 +32,17 @@ export function registerSslTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Update SSL/HTTPS settings",
       description:
-        "[WRITE] Patch SSL settings. Official: PATCH /cdn/4.0/domains/{domain}/ssl. Documented fields: ssl_status, https_redirect, replace_http, tls_version, hsts_status, hsts_max_age, hsts_subdomain, hsts_preload. HSTS changes can be hard to reverse until max-age expires.",
+        "Patch SSL, HTTPS redirect, TLS, or HSTS settings for a CDN domain. Enabling HSTS is hard to reverse in browsers until hsts_max_age expires; returns an error if no fields are provided. Read current state with get_ssl_settings first.",
       inputSchema: z.object({
         domain: DomainNameSchema,
-        ssl_status: z.boolean().optional(),
-        https_redirect: z.boolean().optional(),
-        replace_http: z.boolean().optional(),
-        tls_version: z.string().optional(),
-        hsts_status: z.boolean().optional(),
-        hsts_max_age: z.string().optional(),
-        hsts_subdomain: z.boolean().optional(),
-        hsts_preload: z.boolean().optional(),
+        ssl_status: z.boolean().optional().describe("True to enable edge SSL/TLS termination"),
+        https_redirect: z.boolean().optional().describe("True to redirect HTTP requests to HTTPS"),
+        replace_http: z.boolean().optional().describe("True to rewrite HTTP links to HTTPS in responses"),
+        tls_version: z.string().optional().describe("Minimum allowed TLS version string"),
+        hsts_status: z.boolean().optional().describe("True to enable HTTP Strict Transport Security (HSTS)"),
+        hsts_max_age: z.string().optional().describe("HSTS max-age duration directive"),
+        hsts_subdomain: z.boolean().optional().describe("True to include subdomains in HSTS policy"),
+        hsts_preload: z.boolean().optional().describe("True to enable HSTS preload directive"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },

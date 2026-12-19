@@ -186,4 +186,74 @@ describe("ArvanCloudClient", () => {
     const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(url).toBe("https://napi.arvancloud.ir/cdn/4.0/domains/example.com/dns-records");
   });
+
+  it("rejects SSRF-style region and zone values before fetching", async () => {
+    await expect(
+      client().eccV3Request("evil.com#", "servers", { method: "GET" }),
+    ).rejects.toMatchObject({ className: "validation" });
+    await expect(
+      client().eccV3Request("ir-thr-c2/evil", "servers", { method: "GET" }),
+    ).rejects.toMatchObject({ className: "validation" });
+    await expect(
+      client().caasRequest("evil/../other", "api/v1/namespaces/ns/pods", { method: "GET" }),
+    ).rejects.toMatchObject({ className: "validation" });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("caps Retry-After wait to avoid indefinite hangs", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>;
+      fetchMock
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ message: "slow" }), {
+            status: 429,
+            headers: { "retry-after": "3600" },
+          }),
+        )
+        .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+
+      const promise = client().cdnRequest("domains", { method: "GET", idempotent: true });
+      await vi.advanceTimersByTimeAsync(30_000);
+      const data = await promise;
+      expect(data).toEqual({ ok: true });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("error redaction and write heuristic", () => {
+  it("redacts nested sensitive fields and handles circular references", () => {
+    const details: Record<string, unknown> = {
+      ok: false,
+      headers: {
+        Authorization: "Apikey secret",
+        "Arvancloud-Api-Key": "apikey secret",
+      },
+      nested: [{ api_key: "k", token: "t", safe: "visible" }],
+    };
+    details.self = details;
+    const err = new ArvanCloudError("server", "boom", { details });
+    const json = err.toJSON().details as Record<string, unknown>;
+    expect(json.headers).toEqual({
+      Authorization: "[redacted]",
+      "Arvancloud-Api-Key": "[redacted]",
+    });
+    expect(json.nested).toEqual([{ api_key: "[redacted]", token: "[redacted]", safe: "visible" }]);
+    expect(json.self).toBe("[circular]");
+  });
+
+  it("flags mutating tool verbs accurately", async () => {
+    const { isLikelyWriteToolName } = await import("../src/tools/helpers.js");
+    expect(isLikelyWriteToolName("run_command")).toBe(true);
+    expect(isLikelyWriteToolName("logs_space_delete")).toBe(true);
+    expect(isLikelyWriteToolName("server_reboot")).toBe(true);
+    expect(isLikelyWriteToolName("reprioritize_rules")).toBe(true);
+    expect(isLikelyWriteToolName("attach_volume")).toBe(true);
+    expect(isLikelyWriteToolName("logs_space_list")).toBe(false);
+    expect(isLikelyWriteToolName("address_list")).toBe(false);
+    expect(isLikelyWriteToolName("get_domain")).toBe(false);
+  });
 });

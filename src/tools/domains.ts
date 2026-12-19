@@ -10,7 +10,7 @@ export function registerDomainTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "List CDN domains",
       description:
-        "[READ] List domains registered in the ArvanCloud CDN account. Official: GET /cdn/4.0/domains",
+        "List all domains registered in the ArvanCloud CDN account. Returns domain entries with status and configuration metadata. Use the returned domain names with get_domain, list_dns_records, or other domain-scoped tools.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
@@ -29,9 +29,9 @@ export function registerDomainTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Get CDN domain",
       description:
-        "[READ] Get information for one CDN domain. Official: GET /cdn/4.0/domains/{domain}",
+        "Get configuration and activation details for one CDN domain. Returns domain metadata including plan and nameserver state. Obtain exact domain names from list_domains; returns a not_found error if the domain is not in the account.",
       inputSchema: z.object({
-        domain: DomainNameSchema.describe("Exact domain name, e.g. example.com"),
+        domain: DomainNameSchema,
       }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
@@ -53,11 +53,19 @@ export function registerDomainTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Register CDN domain",
       description:
-        "[WRITE] Register a domain for CDN/DNS service. Official: POST /cdn/4.0/domains/dns-service. domain_type full = NS delegation; partial = CNAME setup.",
+        "Register a new domain for ArvanCloud CDN and DNS service. Modifies account state by provisioning the domain for full NS delegation or partial CNAME setup. Follow with check_domain_nameservers after updating nameservers at the registrar.",
       inputSchema: z.object({
         domain: DomainNameSchema,
-        domain_type: z.enum(["full", "partial"]).describe("full=NS delegation, partial=CNAME setup"),
-        plan_level: z.number().int().min(1).max(3).optional().describe("Optional plan level when documented for partial setup"),
+        domain_type: z
+          .enum(["full", "partial"])
+          .describe("Setup mode: full for NS delegation, partial for CNAME setup"),
+        plan_level: z
+          .number()
+          .int()
+          .min(1)
+          .max(3)
+          .optional()
+          .describe("Optional plan level (1=basic, 2=growth, 3=professional) when used for partial setup"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -84,10 +92,12 @@ export function registerDomainTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Set CDN domain plan",
       description:
-        "[WRITE] Set domain plan_level (1=basic, 2=growth, 3=professional per domain docs). Official: PUT /cdn/4.0/domains/{domain}/plan",
+        "Change the CDN plan level for an existing domain. May affect available features (such as high-request IP reports on Professional+ plans) and billing. Inspect the current domain state with get_domain before changing plans.",
       inputSchema: z.object({
         domain: DomainNameSchema,
-        plan_level: z.union([z.literal(1), z.literal(2), z.literal(3), z.string()]),
+        plan_level: z
+          .union([z.literal(1), z.literal(2), z.literal(3), z.string()])
+          .describe("Target plan level: 1 (basic), 2 (growth), 3 (professional), or API plan string"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -109,7 +119,7 @@ export function registerDomainTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Check domain nameservers",
       description:
-        "[READ] Check whether domain NS keys indicate activation. Official: GET /cdn/4.0/domains/{domain}/ns-keys/check",
+        "Verify whether a domain's delegated NS keys are active on ArvanCloud. Returns the nameserver check status without modifying configuration. Use this after register_domain, set_domain_nameservers, or use_optional_nameservers to confirm activation.",
       inputSchema: z.object({ domain: DomainNameSchema }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },

@@ -10,7 +10,7 @@ export function registerCachingTools(server: McpServer, ctx: ToolContext): void 
     {
       title: "Get CDN caching settings",
       description:
-        "[READ] Get caching settings for a domain. Official: GET /cdn/4.0/domains/{domain}/caching",
+        "Get current CDN caching configuration for a domain. Returns caching mode, TTL settings, ignore-set-cookie, developer mode, and consistent uptime flags. Read this before calling update_caching_settings.",
       inputSchema: z.object({ domain: DomainNameSchema }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
@@ -32,16 +32,34 @@ export function registerCachingTools(server: McpServer, ctx: ToolContext): void 
     {
       title: "Update CDN caching settings",
       description:
-        "[WRITE] Patch caching settings. Official: PATCH /cdn/4.0/domains/{domain}/caching. Documented fields include cache_status (off|uri|query_string), cache_page_200, cache_page_any, cache_browser, cache_ignore_sc, cache_developer_mode, cache_consistent_uptime.",
+        "Patch CDN caching settings for a domain. Changes how edge nodes cache responses and affects origin load; returns a validation error if no fields are provided. Inspect current values with get_caching_settings first.",
       inputSchema: z.object({
         domain: DomainNameSchema,
         cache_status: CacheStatusSchema.optional(),
-        cache_page_200: z.string().optional(),
-        cache_page_any: z.string().optional(),
-        cache_browser: z.string().optional(),
-        cache_ignore_sc: z.boolean().optional(),
-        cache_developer_mode: z.boolean().optional(),
-        cache_consistent_uptime: z.boolean().optional(),
+        cache_page_200: z
+          .string()
+          .optional()
+          .describe("Edge cache duration for HTTP 200 responses"),
+        cache_page_any: z
+          .string()
+          .optional()
+          .describe("Edge cache duration for non-200 HTTP responses"),
+        cache_browser: z
+          .string()
+          .optional()
+          .describe("Browser cache TTL directive"),
+        cache_ignore_sc: z
+          .boolean()
+          .optional()
+          .describe("True to ignore origin Set-Cookie headers when deciding cacheability"),
+        cache_developer_mode: z
+          .boolean()
+          .optional()
+          .describe("True to temporarily bypass edge cache (developer mode)"),
+        cache_consistent_uptime: z
+          .boolean()
+          .optional()
+          .describe("True to keep serving stale cached content if the origin is unreachable"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -71,7 +89,7 @@ export function registerCachingTools(server: McpServer, ctx: ToolContext): void 
     {
       title: "Purge CDN cache",
       description:
-        "[DESTRUCTIVE] Purge CDN cache. Official: POST /cdn/4.0/domains/{domain}/caching/purge. purge=all clears entire domain cache (service impact). purge=individual requires exact purge_urls. Never broaden scope.",
+        "Invalidate cached edge content for a domain, either globally or for specific URLs. Using purge=all evicts the entire domain cache and can cause an origin traffic spike; prefer purge=individual with exact purge_urls whenever possible.",
       inputSchema: PurgeCacheSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     },

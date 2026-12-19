@@ -42,14 +42,36 @@ export class ArvanCloudError extends Error {
   }
 }
 
+const SENSITIVE_KEY_RE =
+  /authorization|arvancloud[-_]?api[-_]?key|api[-_]?key|apikey|secret|token|password/i;
+
+function redactValue(value: unknown, seen: WeakSet<object>): unknown {
+  if (value == null || typeof value !== "object") return value;
+  if (seen.has(value)) return "[circular]";
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => redactValue(item, seen));
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    out[k] = SENSITIVE_KEY_RE.test(k) ? "[redacted]" : redactValue(v, seen);
+  }
+  return out;
+}
+
 function sanitizeDetails(details: unknown): unknown {
   if (details == null) return details;
-  const text = JSON.stringify(details);
-  if (!text) return details;
-  // Strip anything that looks like Authorization header values.
-  return JSON.parse(
-    text.replace(/("authorization"\s*:\s*")[^"]+"/gi, '$1[redacted]"'),
-  );
+  try {
+    if (typeof details === "string") {
+      return details.replace(
+        /(authorization|arvancloud-api-key|apikey)\s*[:=]\s*["']?[^\s"',}]+/gi,
+        "$1: [redacted]",
+      );
+    }
+    return redactValue(details, new WeakSet<object>());
+  } catch {
+    return "[unserializable]";
+  }
 }
 
 export function classifyHttpStatus(status: number): ErrorClass {

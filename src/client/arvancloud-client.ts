@@ -1,5 +1,6 @@
 import { authHeaders, loggingAuthHeaders, type ArvanCloudConfig } from "./auth.js";
 import { ArvanCloudError, classifyHttpStatus } from "./errors.js";
+import { REGION_OR_ZONE_RE } from "../schemas/common.js";
 import { log } from "../utils/logger.js";
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -40,13 +41,31 @@ function buildUrl(base: string, pathOrUrl: string, query?: RequestOptions["query
   return url.toString();
 }
 
+const MAX_RETRY_AFTER_MS = 30_000;
+
 function parseRetryAfter(header: string | null): number | undefined {
   if (!header) return undefined;
-  const asInt = Number(header);
-  if (!Number.isNaN(asInt)) return asInt * 1000;
-  const date = Date.parse(header);
-  if (!Number.isNaN(date)) return Math.max(0, date - Date.now());
+  const trimmed = header.trim();
+  if (!trimmed) return undefined;
+  const asInt = Number(trimmed);
+  if (!Number.isNaN(asInt) && Number.isFinite(asInt)) {
+    return Math.min(Math.max(0, asInt * 1000), MAX_RETRY_AFTER_MS);
+  }
+  const date = Date.parse(trimmed);
+  if (!Number.isNaN(date)) {
+    return Math.min(Math.max(0, date - Date.now()), MAX_RETRY_AFTER_MS);
+  }
   return undefined;
+}
+
+function assertSlug(value: string, label: string): string {
+  if (!REGION_OR_ZONE_RE.test(value)) {
+    throw new ArvanCloudError(
+      "validation",
+      `Invalid ${label} "${value}". Expected alphanumeric slug like ir-thr-c2.`,
+    );
+  }
+  return value;
 }
 
 export class ArvanCloudClient {
@@ -54,6 +73,10 @@ export class ArvanCloudClient {
 
   get readOnly(): boolean {
     return this.config.readOnly;
+  }
+
+  get timeoutMs(): number {
+    return this.config.timeoutMs;
   }
 
   get cdnBaseUrl(): string {
@@ -114,7 +137,8 @@ export class ArvanCloudClient {
     path: string,
     options: Omit<RequestOptions, "url"> & { method: HttpMethod },
   ): Promise<T> {
-    const base = this.config.eccV3BaseUrlTemplate.replace("{region}", region);
+    const safeRegion = assertSlug(region, "region");
+    const base = this.config.eccV3BaseUrlTemplate.replace("{region}", safeRegion);
     return this.request<T>({
       ...options,
       url: buildUrl(base, path, options.query),
@@ -177,7 +201,8 @@ export class ArvanCloudClient {
     path: string,
     options: Omit<RequestOptions, "url"> & { method: HttpMethod },
   ): Promise<T> {
-    const base = `${this.config.caasZonesBaseUrl}/${encodeURIComponent(zone)}`;
+    const safeZone = assertSlug(zone, "zone");
+    const base = `${this.config.caasZonesBaseUrl}/${encodeURIComponent(safeZone)}`;
     return this.request<T>({
       ...options,
       url: buildUrl(base, path, options.query),

@@ -15,7 +15,7 @@ export function registerDnsTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "List DNS records",
       description:
-        "[READ] List DNS records for a domain. Official: GET /cdn/4.0/domains/{domain}/dns-records",
+        "List all DNS records configured for a CDN domain. Returns each record's exact ID, type, name, value, TTL, and cloud proxy flag. Call this first to obtain exact record_id values before get_dns_record, update_dns_record, delete_dns_record, or set_dns_record_cloud.",
       inputSchema: z.object({ domain: DomainNameSchema }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
@@ -37,7 +37,7 @@ export function registerDnsTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Get DNS record",
       description:
-        "[READ] Get one DNS record by id. Official: GET /cdn/4.0/domains/{domain}/dns-records/{id}. Never invent record_id — obtain from list_dns_records.",
+        "Get full configuration details for one DNS record by ID. Returns the record's type, name, value, TTL, and proxy settings; returns not_found if the ID does not exist. Obtain exact record_id values from list_dns_records.",
       inputSchema: z.object({
         domain: DomainNameSchema,
         record_id: RecordIdSchema,
@@ -62,7 +62,7 @@ export function registerDnsTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Create DNS record",
       description:
-        "[WRITE] Create a DNS record. Official: POST /cdn/4.0/domains/{domain}/dns-records. value shape depends on type (see docs/adding-records). Inspect current records before creating duplicates.",
+        "Create a new DNS record in a domain's zone. Modifies live DNS resolution once propagated; value structure must match the selected record type. Check existing records with list_dns_records first to avoid unintended duplicates.",
       inputSchema: CreateDnsRecordSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -98,7 +98,7 @@ export function registerDnsTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Update DNS record",
       description:
-        "[WRITE] Update an existing DNS record. Official: PUT /cdn/4.0/domains/{domain}/dns-records/{id}. Requires exact record_id. Read current state first.",
+        "Replace configuration fields of an existing DNS record by ID. Changes live DNS routing and proxy behavior for that record. Obtain record_id from list_dns_records and inspect the current state with get_dns_record before updating.",
       inputSchema: UpdateDnsRecordSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -134,7 +134,7 @@ export function registerDnsTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Delete DNS record",
       description:
-        "[DESTRUCTIVE] Permanently delete one DNS record. Official: DELETE /cdn/4.0/domains/{domain}/dns-records/{id}. Requires exact record_id — never infer or delete multiple.",
+        "Permanently delete a single DNS record by ID. Irreversibly removes DNS resolution for that host entry; operates on one exact record only and cannot bulk-delete. Obtain and verify record_id via list_dns_records before calling.",
       inputSchema: z.object({
         domain: DomainNameSchema,
         record_id: RecordIdSchema,
@@ -159,11 +159,11 @@ export function registerDnsTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Toggle DNS record cloud (CDN proxy)",
       description:
-        "[WRITE] Toggle cloud/proxy status for a DNS record. Official: PUT /cdn/4.0/domains/{domain}/dns-records/{id}/cloud",
+        "Enable or disable ArvanCloud CDN proxying (cloud icon) for one DNS record. Switching between proxied and DNS-only changes whether traffic traverses edge WAF/SSL/caching or hits the origin IP directly. Obtain exact record_id from list_dns_records.",
       inputSchema: z.object({
         domain: DomainNameSchema,
         record_id: RecordIdSchema,
-        cloud: z.boolean().describe("true = traffic via ArvanCloud CDN; false = DNS only"),
+        cloud: z.boolean().describe("True to proxy traffic through ArvanCloud CDN; false for DNS-only resolution"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -185,9 +185,9 @@ export function registerDnsTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Export DNS zone",
       description:
-        "[READ] Export DNS records as a zone file. Official: GET /cdn/4.0/domains/{domain}/dns-records/export",
+        "Export a domain's DNS records as a BIND-style zone file. Returns `{ domain, zone }` text when the API responds with plain text, or `{ domain, data }` for JSON payloads. Useful for backups before update_dns_record, delete_dns_record, or import_dns_zone.",
       inputSchema: z.object({ domain: DomainNameSchema }),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async ({ domain }) => {
       try {
@@ -209,17 +209,17 @@ export function registerDnsTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Import DNS zone (BIND)",
       description:
-        "[WRITE] Import a BIND-style zone file via multipart field f_zone_file. Official: POST /cdn/4.0/domains/{domain}/dns-records/import. Confirm with the user before importing — may create many records.",
+        "Import a BIND-style zone file into a domain via multipart upload (`f_zone_file`). May create many live DNS records at once; confirm with the user and back up with export_dns_zone first.",
       inputSchema: z.object({
         domain: DomainNameSchema,
         zone_file: z
           .string()
           .min(1)
-          .describe("Full BIND zone file text contents (multipart field name: f_zone_file)"),
+          .describe("Full BIND zone file text contents to upload as multipart field f_zone_file"),
         filename: z
           .string()
           .optional()
-          .describe("Optional upload filename, default zone.txt"),
+          .describe("Optional upload filename (defaults to zone.txt)"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },

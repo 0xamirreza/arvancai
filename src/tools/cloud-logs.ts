@@ -4,17 +4,19 @@ import type { ToolContext } from "./helpers.js";
 import { toolError, toolResult } from "./helpers.js";
 
 const LogEntrySchema = z.object({
-  logType: z.string().min(1).describe("e.g. fluentbit, app"),
+  logType: z.string().min(1).describe("Log source/stream type identifier (e.g. fluentbit, app)"),
   timestamp: z
     .string()
     .optional()
-    .describe("RFC3339 UTC timestamp; omit to let the service assign"),
-  severity: z.string().optional().describe("e.g. INFO, ERROR"),
+    .describe("Optional RFC3339 UTC timestamp; omit to let ArvanCloud assign the ingestion time"),
+  severity: z.string().optional().describe("Optional log severity level (e.g. INFO, WARN, ERROR)"),
   resource: z
-    .object({ type: z.string().min(1) })
+    .object({
+      type: z.string().min(1).describe("Resource type label (e.g. general)"),
+    })
     .optional()
-    .describe('e.g. { "type": "general" }'),
-  payload: z.record(z.string(), z.unknown()).describe("Log payload object"),
+    .describe("Optional resource metadata object, e.g. { \"type\": \"general\" }"),
+  payload: z.record(z.string(), z.unknown()).describe("Structured JSON log payload object"),
 });
 
 /**
@@ -30,11 +32,14 @@ export function registerCloudLogsTools(server: McpServer, ctx: ToolContext): voi
     {
       title: "Write CloudLogs entries",
       description:
-        "[WRITE] Ingest logs via POST /logging/v1/entries/write (Fluent Bit ArvanCloud CloudLogs plugin). Body: { logs: [{ logType, timestamp?, severity?, resource?, payload }] }. Auth: Apikey header. Not a full CloudLogs management API.",
+        "Ingest one or more structured log entries into ArvanCloud CloudLogs (/logging/v1/entries/write). Appends logs immediately using Machine User Apikey auth; this tool writes log data only and does not manage spaces, sinks, or forwarders (use bridged logs_* tools for management).",
       inputSchema: z.object({
-        logs: z.array(LogEntrySchema).min(1),
+        logs: z
+          .array(LogEntrySchema)
+          .min(1)
+          .describe("Non-empty array of structured log entries to ingest"),
       }),
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async ({ logs }) => {
       try {

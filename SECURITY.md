@@ -5,7 +5,8 @@
 - Use Machine User keys with least privilege IAM policies.
 - Configure via `ARVANCLOUD_API_KEY` only (or process env from the MCP host).
 - Never commit `.env` or keys.
-- Logs redact authorization/secret-like fields; never print the API key.
+- `arvancai setup` writes MCP config files atomically with `0600` permissions and refuses to overwrite invalid/non-object JSON configs so existing settings are preserved.
+- Logs and `ArvanCloudError` details recursively redact authorization/secret-like fields (including `authorization`, `arvancloud-api-key`, `api_key`, `apikey`, `secret`, `token`, `password`) with circular-reference guards; never print the API key.
 - Object Storage S3 uses separate HMAC env vars (`ARVANCLOUD_S3_*`), never the Machine User key for SigV4.
 
 ## Auth on the wire
@@ -20,9 +21,10 @@ Do not log either header.
 ## MCP boundaries
 
 - No shell execution tools.
-- No arbitrary URL fetch / SSRF-style tools.
+- No arbitrary URL fetch / SSRF-style tools; `region` and `zone` slugs are validated strictly in both Zod schemas and `ArvanCloudClient` before building regional URLs.
 - No unrestricted ArvanCloud HTTP proxy (`raw_api`).
-- OpenAPI invokers only allow paths in mirrored allowlists.
+- OpenAPI invokers only allow paths in mirrored allowlists and reject traversal segments (`.`, `..`, `%2e`, `%2f`, `\`, `?`, `#`, null bytes).
+- `get_object_text` enforces `max_bytes` both via `HeadObject` and during streaming.
 - Destructive tools are explicitly named and validated.
 - Hosted MCP tools are re-exported through the bridge; treat them with the same caution as panel/API writes (confirm before delete Space/Sink/Forwarder).
 

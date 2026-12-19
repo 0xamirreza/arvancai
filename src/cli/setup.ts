@@ -1,4 +1,14 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { binEntryPath, skillSourceDir } from "./package-root.js";
@@ -44,27 +54,51 @@ export function mcpServerEntry(apiKey: string): Record<string, unknown> {
   };
 }
 
-function readJson(file: string): Record<string, unknown> {
+function readJsonStrict(file: string): Record<string, unknown> {
   if (!existsSync(file)) return {};
+  const raw = readFileSync(file, "utf8");
+  if (!raw.trim()) return {};
+  let parsed: unknown;
   try {
-    const raw = readFileSync(file, "utf8");
-    if (!raw.trim()) return {};
-    return JSON.parse(raw) as Record<string, unknown>;
-  } catch {
-    return {};
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `Existing config is not valid JSON (${detail}). Refusing to overwrite to protect your other MCP servers.`,
+    );
   }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(
+      "Existing config root is not a JSON object. Refusing to overwrite to protect your config.",
+    );
+  }
+  return parsed as Record<string, unknown>;
 }
 
-function writeJson(file: string, data: unknown): void {
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+function writeJsonSecure(file: string, data: unknown): void {
+  const dir = path.dirname(file);
+  mkdirSync(dir, { recursive: true });
+  const content = `${JSON.stringify(data, null, 2)}\n`;
+  const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
+  try {
+    writeFileSync(tmp, content, { encoding: "utf8", mode: 0o600 });
+    renameSync(tmp, file);
+    chmodSync(file, 0o600);
+  } catch (err) {
+    try {
+      if (existsSync(tmp)) unlinkSync(tmp);
+    } catch {
+      /* ignore cleanup error */
+    }
+    throw err;
+  }
 }
 
 /** Merge arvancai into a classic `{ mcpServers: { ... } }` file. */
 export function mergeMcpServersFile(file: string, apiKey: string): SetupResult {
   const host = path.basename(path.dirname(file)) + "/" + path.basename(file);
   try {
-    const doc = readJson(file);
+    const doc = readJsonStrict(file);
     const servers =
       doc.mcpServers && typeof doc.mcpServers === "object" && !Array.isArray(doc.mcpServers)
         ? ({ ...(doc.mcpServers as Record<string, unknown>) } as Record<string, unknown>)
@@ -74,7 +108,7 @@ export function mergeMcpServersFile(file: string, apiKey: string): SetupResult {
     const existed = Boolean(servers.arvancai);
     servers.arvancai = mcpServerEntry(key);
     doc.mcpServers = servers;
-    writeJson(file, doc);
+    writeJsonSecure(file, doc);
     return { host, path: file, action: existed ? "updated" : "created" };
   } catch (err) {
     return {
@@ -106,7 +140,7 @@ export function openCodeMcpEntry(apiKey: string): Record<string, unknown> {
 export function mergeOpenCodeFile(file: string, apiKey: string): SetupResult {
   const host = "opencode/" + path.basename(file);
   try {
-    const doc = readJson(file);
+    const doc = readJsonStrict(file);
     if (!doc.$schema) doc.$schema = "https://opencode.ai/config.json";
     const mcp =
       doc.mcp && typeof doc.mcp === "object" && !Array.isArray(doc.mcp)
@@ -123,7 +157,7 @@ export function mergeOpenCodeFile(file: string, apiKey: string): SetupResult {
     const existed = Boolean(mcp.arvancai);
     mcp.arvancai = openCodeMcpEntry(key);
     doc.mcp = mcp;
-    writeJson(file, doc);
+    writeJsonSecure(file, doc);
     return { host, path: file, action: existed ? "updated" : "created" };
   } catch (err) {
     return {

@@ -4,13 +4,12 @@ import type { ToolContext } from "./helpers.js";
 import { toolError, toolResult } from "./helpers.js";
 import { DomainNameSchema } from "../schemas/common.js";
 
-const RuleIdSchema = z.string().min(1).describe("Exact rule id from list/get — never invent");
+const RuleIdSchema = z
+  .string()
+  .min(1)
+  .describe("Exact rule ID obtained from list_firewall_rules or list_rate_limit_rules — never invent or guess IDs");
 
-/**
- * Firewall + Rate Limit CRUD.
- * Paths: official CDN Go SDK HOW-TO + product docs (FA/EN) create samples & operation tables.
- * Create bodies: FA/EN cdn/security/firewall and rate-limit pages.
- */
+/** Firewall and Rate Limit CRUD tools. */
 export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): void {
   // ---- Firewall settings ----
   server.registerTool(
@@ -18,9 +17,9 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     {
       title: "Get CDN firewall settings",
       description:
-        "[READ] GET /domains/{domain}/firewall/settings (CDN Go SDK; FA firewall API table).",
+        "Get global firewall settings for a CDN domain. Returns domain-level firewall flags such as skip_global_firewall. Read this before calling update_firewall_settings.",
       inputSchema: z.object({ domain: DomainNameSchema }),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async ({ domain }) => {
       try {
@@ -41,16 +40,19 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     {
       title: "Update CDN firewall settings",
       description:
-        "[WRITE] PATCH /domains/{domain}/firewall/settings. Offline FA known-bots sample includes skip_global_firewall. Pass only documented fields.",
+        "Patch domain-level firewall settings on ArvanCloud CDN. Modifies firewall evaluation behavior for incoming traffic; returns an error if no fields are provided. Inspect current values with get_firewall_settings first.",
       inputSchema: z.object({
         domain: DomainNameSchema,
-        skip_global_firewall: z.boolean().optional(),
+        skip_global_firewall: z
+          .boolean()
+          .optional()
+          .describe("True to bypass ArvanCloud global firewall rules for this domain"),
         settings: z
           .record(z.string(), z.unknown())
           .optional()
-          .describe("Additional documented settings fields if known"),
+          .describe("Additional verified firewall settings fields to include in the PATCH body"),
       }),
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (args) => {
       try {
@@ -74,9 +76,10 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     "list_firewall_rules",
     {
       title: "List CDN firewall rules",
-      description: "[READ] GET /domains/{domain}/firewall/rules (CDN Go SDK FirewallRulesIndex).",
+      description:
+        "List all custom firewall rules configured for a CDN domain. Returns rules with exact IDs, actions, filter expressions, and enabled state. Call this first to obtain rule_id values for get_firewall_rule, update_firewall_rule, delete_firewall_rule, or reprioritize_firewall_rules.",
       inputSchema: z.object({ domain: DomainNameSchema }),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async ({ domain }) => {
       try {
@@ -96,9 +99,10 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     "get_firewall_rule",
     {
       title: "Get CDN firewall rule",
-      description: "[READ] GET /domains/{domain}/firewall/rules/{id}",
+      description:
+        "Get details of one custom CDN firewall rule by ID. Returns the rule's filter expression, action, and metadata; returns not_found if the ID does not exist. Obtain exact rule_id values from list_firewall_rules.",
       inputSchema: z.object({ domain: DomainNameSchema, rule_id: RuleIdSchema }),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async ({ domain, rule_id }) => {
       try {
@@ -119,17 +123,20 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     {
       title: "Create CDN firewall rule",
       description:
-        "[WRITE] POST /domains/{domain}/firewall/rules. Official FA samples: name, note, is_enabled, action (allow|deny|challenge|bypass), action_details, filter_expr.",
+        "Create a custom firewall rule on a CDN domain. Immediately affects matching edge traffic when enabled; verify filter_expr carefully and check existing rule order with list_firewall_rules first.",
       inputSchema: z.object({
         domain: DomainNameSchema,
-        name: z.string().min(1),
-        note: z.string().optional(),
-        is_enabled: z.boolean().optional(),
-        action: z.string().describe("allow | deny | challenge | bypass (FA samples)"),
-        action_details: z.record(z.string(), z.unknown()).optional(),
-        filter_expr: z.string().min(1),
+        name: z.string().min(1).describe("Human-readable firewall rule name"),
+        note: z.string().optional().describe("Optional operator note describing the rule's purpose"),
+        is_enabled: z.boolean().optional().describe("True to activate the rule immediately; false to create it disabled"),
+        action: z.string().describe("Rule action: allow, deny, challenge, or bypass"),
+        action_details: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe("Optional action-specific parameters object required by the chosen action"),
+        filter_expr: z.string().min(1).describe("Firewall filter expression matching target requests"),
       }),
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (args) => {
       try {
@@ -158,18 +165,21 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     {
       title: "Update CDN firewall rule",
       description:
-        "[WRITE] PATCH /domains/{domain}/firewall/rules/{id}. Requires exact rule_id. Use documented fields from create samples.",
+        "Patch an existing custom CDN firewall rule by ID. Alters live edge filtering behavior; returns an error if no fields are provided. Obtain rule_id from list_firewall_rules and inspect the rule with get_firewall_rule first.",
       inputSchema: z.object({
         domain: DomainNameSchema,
         rule_id: RuleIdSchema,
-        name: z.string().optional(),
-        note: z.string().optional(),
-        is_enabled: z.boolean().optional(),
-        action: z.string().optional(),
-        action_details: z.record(z.string(), z.unknown()).optional(),
-        filter_expr: z.string().optional(),
+        name: z.string().optional().describe("Updated firewall rule name"),
+        note: z.string().optional().describe("Updated operator note"),
+        is_enabled: z.boolean().optional().describe("True to enable or false to disable the rule"),
+        action: z.string().optional().describe("Updated rule action: allow, deny, challenge, or bypass"),
+        action_details: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe("Updated action-specific parameters object"),
+        filter_expr: z.string().optional().describe("Updated firewall filter expression"),
       }),
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (args) => {
       try {
@@ -194,7 +204,7 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     {
       title: "Delete CDN firewall rule",
       description:
-        "[DESTRUCTIVE] DELETE /domains/{domain}/firewall/rules/{id}. Requires exact rule_id — never delete multiple.",
+        "Permanently delete a single custom CDN firewall rule by ID. Irreversibly removes edge filtering enforcement for that rule; operates on one exact rule only. Verify rule_id via list_firewall_rules before calling.",
       inputSchema: z.object({ domain: DomainNameSchema, rule_id: RuleIdSchema }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     },
@@ -216,12 +226,14 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     {
       title: "Reprioritize CDN firewall rules",
       description:
-        "[WRITE] POST /domains/{domain}/firewall/actions/reprioritize (CDN Go SDK). Pass the priority payload exactly as required by the API (product pages list the operation; body schema details may come from API portal).",
+        "Reorder execution priority of custom CDN firewall rules on a domain. Changing rule order alters which allow/deny action matches traffic first. Inspect current rules with list_firewall_rules before submitting the priority payload.",
       inputSchema: z.object({
         domain: DomainNameSchema,
-        body: z.record(z.string(), z.unknown()).describe("Official reprioritize request body"),
+        body: z
+          .record(z.string(), z.unknown())
+          .describe("Priority reordering payload matching ArvanCloud's firewall reprioritize API schema"),
       }),
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async ({ domain, body }) => {
       try {
@@ -242,9 +254,10 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     "get_rate_limit_settings",
     {
       title: "Get rate-limit settings",
-      description: "[READ] GET /domains/{domain}/rate-limit/settings (CDN Go SDK; EN/FA rate-limit API table).",
+      description:
+        "Get domain-level rate-limit settings for a CDN domain. Returns global rate-limiting configuration flags. Read this before calling update_rate_limit_settings.",
       inputSchema: z.object({ domain: DomainNameSchema }),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async ({ domain }) => {
       try {
@@ -264,12 +277,15 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     "update_rate_limit_settings",
     {
       title: "Update rate-limit settings",
-      description: "[WRITE] PATCH /domains/{domain}/rate-limit/settings",
+      description:
+        "Patch domain-level rate-limit settings on ArvanCloud CDN. Alters global rate-limiting behavior for incoming traffic. Inspect current values with get_rate_limit_settings before updating.",
       inputSchema: z.object({
         domain: DomainNameSchema,
-        settings: z.record(z.string(), z.unknown()),
+        settings: z
+          .record(z.string(), z.unknown())
+          .describe("Rate-limit settings patch object matching ArvanCloud's API schema"),
       }),
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async ({ domain, settings }) => {
       try {
@@ -289,9 +305,10 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     "list_rate_limit_rules",
     {
       title: "List rate-limit rules",
-      description: "[READ] GET /domains/{domain}/rate-limit/rules",
+      description:
+        "List all rate-limit rules configured for a CDN domain. Returns each rule's exact ID, URL pattern, rate thresholds, and enabled state. Call this first to obtain rule_id values for get_rate_limit_rule, update_rate_limit_rule, delete_rate_limit_rule, or reprioritize_rate_limit_rules.",
       inputSchema: z.object({ domain: DomainNameSchema }),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async ({ domain }) => {
       try {
@@ -311,9 +328,10 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     "get_rate_limit_rule",
     {
       title: "Get rate-limit rule",
-      description: "[READ] GET /domains/{domain}/rate-limit/rules/{id}",
+      description:
+        "Get details of one CDN rate-limit rule by ID. Returns thresholds, URL pattern, actions, and metadata; returns not_found if the ID does not exist. Obtain exact rule_id values from list_rate_limit_rules.",
       inputSchema: z.object({ domain: DomainNameSchema, rule_id: RuleIdSchema }),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async ({ domain, rule_id }) => {
       try {
@@ -334,22 +352,22 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     {
       title: "Create rate-limit rule",
       description:
-        "[WRITE] POST /domains/{domain}/rate-limit/rules. Official samples include url_pattern, rate, time_duration, is_enabled, description, exclude_sources, burst, block_duration, allowed_methods, action, action_details.",
+        "Create a rate-limit rule on a CDN domain. Begins throttling or blocking requests matching url_pattern when enabled; review existing rules with list_rate_limit_rules first to avoid unintended lockouts.",
       inputSchema: z.object({
         domain: DomainNameSchema,
-        url_pattern: z.string().min(1),
-        rate: z.number(),
-        time_duration: z.number(),
-        is_enabled: z.boolean().optional(),
-        description: z.string().optional(),
-        exclude_sources: z.array(z.string()).optional(),
-        burst: z.number().optional(),
-        block_duration: z.number().optional(),
-        allowed_methods: z.array(z.string()).optional(),
-        action: z.string().optional(),
-        action_details: z.record(z.string(), z.unknown()).optional(),
+        url_pattern: z.string().min(1).describe("URL path pattern targeted by the rate-limit rule"),
+        rate: z.number().describe("Maximum requests allowed per time_duration window"),
+        time_duration: z.number().describe("Evaluation window length in seconds"),
+        is_enabled: z.boolean().optional().describe("True to activate the rule immediately; false to keep it disabled"),
+        description: z.string().optional().describe("Optional human-readable description of the rule"),
+        exclude_sources: z.array(z.string()).optional().describe("Optional source IPs/CIDRs exempt from this rule"),
+        burst: z.number().optional().describe("Optional burst request allowance above rate"),
+        block_duration: z.number().optional().describe("Duration in seconds to enforce the block action after exceeding the limit"),
+        allowed_methods: z.array(z.string()).optional().describe("HTTP methods subject to this rule (e.g. GET, POST)"),
+        action: z.string().optional().describe("Action triggered when rate limit is exceeded"),
+        action_details: z.record(z.string(), z.unknown()).optional().describe("Optional action-specific parameters object"),
       }),
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (args) => {
       try {
@@ -372,23 +390,24 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     "update_rate_limit_rule",
     {
       title: "Update rate-limit rule",
-      description: "[WRITE] PATCH /domains/{domain}/rate-limit/rules/{id}",
+      description:
+        "Patch an existing CDN rate-limit rule by ID. Alters live throttling or blocking thresholds; returns an error if no fields are provided. Obtain rule_id from list_rate_limit_rules and inspect with get_rate_limit_rule first.",
       inputSchema: z.object({
         domain: DomainNameSchema,
         rule_id: RuleIdSchema,
-        url_pattern: z.string().optional(),
-        rate: z.number().optional(),
-        time_duration: z.number().optional(),
-        is_enabled: z.boolean().optional(),
-        description: z.string().optional(),
-        exclude_sources: z.array(z.string()).optional(),
-        burst: z.number().optional(),
-        block_duration: z.number().optional(),
-        allowed_methods: z.array(z.string()).optional(),
-        action: z.string().optional(),
-        action_details: z.record(z.string(), z.unknown()).optional(),
+        url_pattern: z.string().optional().describe("Updated URL path pattern targeted by the rule"),
+        rate: z.number().optional().describe("Updated maximum requests allowed per time_duration"),
+        time_duration: z.number().optional().describe("Updated evaluation window length in seconds"),
+        is_enabled: z.boolean().optional().describe("True to enable or false to disable the rule"),
+        description: z.string().optional().describe("Updated human-readable description"),
+        exclude_sources: z.array(z.string()).optional().describe("Updated exempt source IPs/CIDRs"),
+        burst: z.number().optional().describe("Updated burst request allowance"),
+        block_duration: z.number().optional().describe("Updated block duration in seconds"),
+        allowed_methods: z.array(z.string()).optional().describe("Updated list of HTTP methods"),
+        action: z.string().optional().describe("Updated action triggered on threshold breach"),
+        action_details: z.record(z.string(), z.unknown()).optional().describe("Updated action-specific parameters object"),
       }),
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (args) => {
       try {
@@ -412,7 +431,8 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     "delete_rate_limit_rule",
     {
       title: "Delete rate-limit rule",
-      description: "[DESTRUCTIVE] DELETE /domains/{domain}/rate-limit/rules/{id}",
+      description:
+        "Permanently delete a single CDN rate-limit rule by ID. Irreversibly removes throttling protection for that rule; operates on one exact rule only. Verify rule_id via list_rate_limit_rules before calling.",
       inputSchema: z.object({ domain: DomainNameSchema, rule_id: RuleIdSchema }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     },
@@ -434,12 +454,14 @@ export function registerSecurityCrudTools(server: McpServer, ctx: ToolContext): 
     {
       title: "Reprioritize rate-limit rules",
       description:
-        "[WRITE] POST /domains/{domain}/rate-limit/actions/reprioritize (CDN Go SDK / EN rate-limit API table).",
+        "Reorder execution priority of rate-limit rules on a CDN domain. Changing order alters which rule matches overlapping URL patterns first. Inspect current rules with list_rate_limit_rules before submitting the priority payload.",
       inputSchema: z.object({
         domain: DomainNameSchema,
-        body: z.record(z.string(), z.unknown()),
+        body: z
+          .record(z.string(), z.unknown())
+          .describe("Priority reordering payload matching ArvanCloud's rate-limit reprioritize API schema"),
       }),
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async ({ domain, body }) => {
       try {

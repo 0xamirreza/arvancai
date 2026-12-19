@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   findAllowedOp,
+  isSafeConcretePath,
   loadAllowlist,
   normalizePath,
   pathMatchesTemplate,
@@ -15,6 +16,20 @@ describe("openapi allowlist", () => {
       true,
     );
     expect(pathMatchesTemplate("/domains/{domain}", "/domains/ex.com/extra")).toBe(false);
+  });
+
+  it("rejects dot-segment and encoded traversal paths", () => {
+    const cdn = loadAllowlist("cdn");
+    expect(findAllowedOp(cdn, "DELETE", "/domains/..")).toBeUndefined();
+    expect(findAllowedOp(cdn, "DELETE", "/domains/a/dns-records/..")).toBeUndefined();
+    expect(findAllowedOp(cdn, "GET", "/domains/%2e%2e")).toBeUndefined();
+    expect(findAllowedOp(cdn, "GET", "/domains/.")).toBeUndefined();
+    expect(findAllowedOp(cdn, "GET", "/domains/a%2fb")).toBeUndefined();
+    expect(findAllowedOp(cdn, "GET", "/domains/a\\b")).toBeUndefined();
+    expect(isSafeConcretePath("/domains/example.com/dns-records/123")).toBe(true);
+    expect(isSafeConcretePath("/domains/a?b=c")).toBe(false);
+    expect(isSafeConcretePath("/domains/a#frag")).toBe(false);
+    expect(isSafeConcretePath("/domains/%ZZ")).toBe(false);
   });
 
   it("loads CDN allowlist and accepts known op", () => {

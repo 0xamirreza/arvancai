@@ -21,7 +21,7 @@ npm run build
 | `npm start` | Run compiled stdio MCP server |
 | `npm run dev` | Run via `tsx` |
 | `npm run typecheck` / `npm run lint` | TypeScript checks |
-| `npm test` | Vitest unit tests (mocked HTTP; bridge disabled via env in tests) |
+| `npm test` | Vitest unit and end-to-end MCP protocol tests (mocked HTTP/S3; bridge disabled via env in tests) |
 
 ## Layout
 

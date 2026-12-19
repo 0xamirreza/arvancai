@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -122,5 +122,36 @@ describe("mergeOpenCodeFile", () => {
     expect(doc.mcp.arvancai.environment.ARVANCLOUD_API_KEY).toBe("keep-me");
     if (prev === undefined) delete process.env.ARVANCLOUD_API_KEY;
     else process.env.ARVANCLOUD_API_KEY = prev;
+  });
+
+  it("refuses to overwrite invalid JSON config files", () => {
+    const dir = tempDir();
+    const file = path.join(dir, "mcp.json");
+    const invalid = "{ /* comment */ \"mcpServers\": { \"keep\": {}, } }";
+    writeFileSync(file, invalid, "utf8");
+    const r = mergeMcpServersFile(file, "k1");
+    expect(r.action).toBe("failed");
+    expect(r.detail).toMatch(/not valid JSON/i);
+    expect(readFileSync(file, "utf8")).toBe(invalid);
+  });
+
+  it("refuses to overwrite non-object JSON root", () => {
+    const dir = tempDir();
+    const file = path.join(dir, "opencode.json");
+    writeFileSync(file, "[]", "utf8");
+    const r = mergeOpenCodeFile(file, "k1");
+    expect(r.action).toBe("failed");
+    expect(r.detail).toMatch(/not a JSON object/i);
+    expect(readFileSync(file, "utf8")).toBe("[]");
+  });
+
+  it("writes config files with 0600 permissions", () => {
+    const dir = tempDir();
+    const file = path.join(dir, "mcp.json");
+    const r = mergeMcpServersFile(file, "secret-key");
+    expect(r.action).toBe("created");
+    if (process.platform !== "win32") {
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+    }
   });
 });

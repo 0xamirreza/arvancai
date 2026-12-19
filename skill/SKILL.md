@@ -9,7 +9,7 @@ description: >-
 
 # ArvanCloud Agent Skill
 
-Companion MCP: **`arvancai`** (npm: `npm install -g arvancai`) **v0.6.1**. Official API portal: [https://www.arvancloud.ir/fa/dev/api](https://www.arvancloud.ir/fa/dev/api).
+Companion MCP: **`arvancai`** (npm: `npm install -g arvancai`) **v0.7.0**. Official API portal: [https://www.arvancloud.ir/fa/dev/api](https://www.arvancloud.ir/fa/dev/api).
 
 **Do not invent** endpoints, zones, regions, or IDs.
 

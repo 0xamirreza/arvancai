@@ -11,7 +11,7 @@ export function registerOfflineEnrichedCdnTools(server: McpServer, ctx: ToolCont
     {
       title: "Get DNSSEC status",
       description:
-        "[READ] Get DNSSEC status. Official CDN API: GET /domains/{domain}/dns-records/dnssec (CDN Go SDK). Offline FA also documents update actions.",
+        "Get the current DNSSEC enablement and configuration status for a CDN domain. Returns DNSSEC state without modifying the zone. Read this before calling update_dnssec.",
       inputSchema: z.object({ domain: DomainNameSchema }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
@@ -33,10 +33,10 @@ export function registerOfflineEnrichedCdnTools(server: McpServer, ctx: ToolCont
     {
       title: "Enable or disable DNSSEC",
       description:
-        "[WRITE] Update DNSSEC. Offline FA (cdn/dns-records/dnssec): PUT /domains/{domain}/dns-records/dnssec/actions body {\"enable\":true|false}.",
+        "Enable or disable DNSSEC signing for a CDN domain. Changes DNS validation state; ensure DS records at the domain registrar stay synchronized or DNS resolution can fail. Check current status with get_dnssec first.",
       inputSchema: z.object({
         domain: DomainNameSchema,
-        enable: z.boolean(),
+        enable: z.boolean().describe("True to enable DNSSEC signing; false to disable it"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -58,10 +58,13 @@ export function registerOfflineEnrichedCdnTools(server: McpServer, ctx: ToolCont
     {
       title: "Set custom domain nameservers",
       description:
-        "[WRITE] Set custom NS keys. Offline FA (cdn/dns-records/change-default-ns): PUT /domains/{domain}/ns-keys body {\"ns_keys\":[...]}",
+        "Assign custom NS keys for a CDN domain. Updating nameserver assignment affects zone delegation; follow with check_domain_nameservers after updating records at the registrar. Use use_optional_nameservers to switch to ArvanCloud optional NS keys instead.",
       inputSchema: z.object({
         domain: DomainNameSchema,
-        ns_keys: z.array(z.string().min(1)).min(1),
+        ns_keys: z
+          .array(z.string().min(1))
+          .min(1)
+          .describe("Non-empty list of custom nameserver hostnames to assign to the domain"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -83,7 +86,7 @@ export function registerOfflineEnrichedCdnTools(server: McpServer, ctx: ToolCont
     {
       title: "Switch to optional ArvanCloud NS keys",
       description:
-        "[WRITE] Use optional NS keys (.net/.com style). Offline FA: POST /domains/{domain}/ns-keys/use-optional-keys",
+        "Switch a CDN domain to ArvanCloud's optional nameserver keys (.net/.com style). Changes the assigned NS pair for the domain; verify activation afterwards with check_domain_nameservers.",
       inputSchema: z.object({ domain: DomainNameSchema }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -105,7 +108,7 @@ export function registerOfflineEnrichedCdnTools(server: McpServer, ctx: ToolCont
     {
       title: "Get CDN acceleration settings",
       description:
-        "[READ] GET /domains/{domain}/acceleration (CDN Go SDK). Offline FA documents PATCH bodies for CSS/JS optimization.",
+        "Get asset optimization and acceleration settings for a CDN domain. Returns the current optimization state and enabled extensions. Inspect this before calling update_acceleration.",
       inputSchema: z.object({ domain: DomainNameSchema }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
@@ -127,11 +130,14 @@ export function registerOfflineEnrichedCdnTools(server: McpServer, ctx: ToolCont
     {
       title: "Update CDN acceleration settings",
       description:
-        "[WRITE] Offline FA (cdn/acceleration): PATCH /domains/{domain}/acceleration e.g. {\"status\":\"on\",\"extensions\":[\"css\"]}",
+        "Patch CDN asset acceleration settings (such as CSS/JS optimization) for a domain. Alters how edge nodes optimize matching static assets; returns an error if neither status nor extensions is provided. Read current state with get_acceleration first.",
       inputSchema: z.object({
         domain: DomainNameSchema,
-        status: z.enum(["on", "off"]).optional(),
-        extensions: z.array(z.string()).optional(),
+        status: z.enum(["on", "off"]).optional().describe("Acceleration toggle: on or off"),
+        extensions: z
+          .array(z.string())
+          .optional()
+          .describe("File extensions to optimize (e.g. [\"css\", \"js\"])"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -157,10 +163,10 @@ export function registerOfflineEnrichedCdnTools(server: McpServer, ctx: ToolCont
     {
       title: "Update image resize settings",
       description:
-        "[WRITE] Offline FA (cdn/acceleration): PATCH /domains/{domain}/image-resize e.g. {\"status\":\"on\"}",
+        "Enable or disable edge image resizing for a CDN domain. Changes how image transformation requests are handled at the edge.",
       inputSchema: z.object({
         domain: DomainNameSchema,
-        status: z.enum(["on", "off"]),
+        status: z.enum(["on", "off"]).describe("Image resize toggle: on or off"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -182,14 +188,20 @@ export function registerOfflineEnrichedCdnTools(server: McpServer, ctx: ToolCont
     {
       title: "Update DDoS protection mode",
       description:
-        "[WRITE] Offline FA (cdn/security/ddos): PATCH /domains/{domain}/ddos with protection_mode (cookie|javascript|recaptcha|captcha). Note: CDN Go SDK lists /ddos/settings — this tool follows FA product docs path /ddos.",
+        "Patch DDoS protection challenge mode for a CDN domain (calls /ddos). Changes the challenge presented to visitors (e.g. cookie, javascript, recaptcha, captcha), which can affect non-browser clients and APIs.",
       inputSchema: z.object({
         domain: DomainNameSchema,
         protection_mode: z
           .string()
-          .describe("Documented samples: cookie, javascript, recaptcha, captcha"),
-        captcha_service: z.string().optional(),
-        ttl: z.number().optional(),
+          .describe("DDoS challenge mode: cookie, javascript, recaptcha, or captcha"),
+        captcha_service: z
+          .string()
+          .optional()
+          .describe("Optional captcha provider identifier when using captcha challenge mode"),
+        ttl: z
+          .number()
+          .optional()
+          .describe("Challenge clearance TTL duration in seconds"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -214,10 +226,12 @@ export function registerOfflineEnrichedCdnTools(server: McpServer, ctx: ToolCont
     {
       title: "Update WAF mode",
       description:
-        "[WRITE] Offline FA / EN WAF docs: PATCH /domains/{domain}/waf with mode off|detect|protect. Note: CDN Go SDK lists /waf/settings — this tool follows product docs path /waf.",
+        "Set Web Application Firewall (WAF) operating mode for a CDN domain (calls /waf). Setting mode to protect blocks matching requests immediately; use detect first to observe false positives before blocking.",
       inputSchema: z.object({
         domain: DomainNameSchema,
-        mode: z.enum(["off", "detect", "protect"]),
+        mode: z
+          .enum(["off", "detect", "protect"])
+          .describe("WAF mode: off (disabled), detect (log only), or protect (actively block)"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -239,15 +253,33 @@ export function registerOfflineEnrichedCdnTools(server: McpServer, ctx: ToolCont
     {
       title: "Update origin / load-balancer connection settings",
       description:
-        "[WRITE] Offline FA (https-settings + advanced-settings): PATCH /domains/{domain}/load-balancers/settings. Documented fields include protocol (http|https|auto), method, keepalive, max_fails, fail_timeout, next_upstream_tcp.",
+        "Patch origin connection and load-balancer settings for a CDN domain. Changes how edge nodes connect to, keep alive, and fail over against upstream origin servers; returns an error if no fields are provided.",
       inputSchema: z.object({
         domain: DomainNameSchema,
-        protocol: z.enum(["http", "https", "auto"]).optional(),
-        method: z.string().optional(),
-        keepalive: z.string().optional(),
-        max_fails: z.number().optional(),
-        fail_timeout: z.string().optional(),
-        next_upstream_tcp: z.string().optional(),
+        protocol: z
+          .enum(["http", "https", "auto"])
+          .optional()
+          .describe("Origin connection protocol: http, https, or auto"),
+        method: z
+          .string()
+          .optional()
+          .describe("Load-balancing distribution method string"),
+        keepalive: z
+          .string()
+          .optional()
+          .describe("Upstream keepalive configuration value"),
+        max_fails: z
+          .number()
+          .optional()
+          .describe("Maximum failed attempts before marking an origin unavailable"),
+        fail_timeout: z
+          .string()
+          .optional()
+          .describe("Time window for tracking failures and temporary origin exclusion"),
+        next_upstream_tcp: z
+          .string()
+          .optional()
+          .describe("Conditions under which edge retries the next upstream origin over TCP"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },

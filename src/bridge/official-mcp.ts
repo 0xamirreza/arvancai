@@ -26,7 +26,26 @@ export type OfficialBridgeResult = {
   resources: number;
   skippedTools: string[];
   error?: string;
+  close?: () => Promise<void>;
 };
+
+const activeBridgeClients = new Set<Client>();
+let shutdownHooksInstalled = false;
+
+function installShutdownHooks(): void {
+  if (shutdownHooksInstalled) return;
+  shutdownHooksInstalled = true;
+  const closeAll = () => {
+    for (const c of activeBridgeClients) {
+      activeBridgeClients.delete(c);
+      void c.close().catch(() => {
+        /* ignore shutdown close errors */
+      });
+    }
+  };
+  process.once("SIGTERM", closeAll);
+  process.once("SIGINT", closeAll);
+}
 
 const DEFAULT_URL = "https://mcp.arvancloud.ir";
 const DEFAULT_TOOLSETS = "all";
@@ -76,12 +95,33 @@ export async function bridgeOfficialMcp(
       },
     });
 
-    await Promise.race([
-      client.connect(transport),
-      new Promise<never>((_, reject) => {
-        setTimeout(() => reject(new Error(`official MCP connect timeout after ${timeoutMs}ms`)), timeoutMs);
-      }),
-    ]);
+    let timedOut = false;
+    let connectTimer: ReturnType<typeof setTimeout> | undefined;
+    const connectPromise = client.connect(transport).then(
+      () => {
+        if (timedOut) {
+          void client.close().catch(() => {
+            /* ignore late close errors */
+          });
+        }
+      },
+      (err) => {
+        if (!timedOut) throw err;
+      },
+    );
+    try {
+      await Promise.race([
+        connectPromise,
+        new Promise<never>((_, reject) => {
+          connectTimer = setTimeout(() => {
+            timedOut = true;
+            reject(new Error(`official MCP connect timeout after ${timeoutMs}ms`));
+          }, timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (connectTimer !== undefined) clearTimeout(connectTimer);
+    }
 
     const listed = await client.listTools();
     for (const tool of listed.tools) {
@@ -227,8 +267,17 @@ export async function bridgeOfficialMcp(
       });
     }
 
+    installShutdownHooks();
+    activeBridgeClients.add(client);
+    const close = async () => {
+      activeBridgeClients.delete(client);
+      await client.close().catch(() => {
+        /* ignore close errors */
+      });
+    };
+
     log("info", "official_mcp_bridged", { url, toolsets, tools, prompts, resources, skippedTools });
-    return { connected: true, tools, prompts, resources, skippedTools };
+    return { connected: true, tools, prompts, resources, skippedTools, close };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     log("warn", "official_mcp_bridge_failed", { url, toolsets, message });

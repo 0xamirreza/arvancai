@@ -10,7 +10,7 @@ export function registerTroubleshootTools(server: McpServer, ctx: ToolContext): 
     {
       title: "List CDN troubleshoots",
       description:
-        "[READ] List troubleshoot runs for a domain. Official CDN API: GET /domains/{domain}/troubleshoots",
+        "List historical CDN troubleshoot runs for a domain. Returns diagnostic run entries and statuses. Use get_latest_troubleshoot when you only need the most recent check.",
       inputSchema: z.object({ domain: DomainNameSchema }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
@@ -32,7 +32,7 @@ export function registerTroubleshootTools(server: McpServer, ctx: ToolContext): 
     {
       title: "Get latest CDN troubleshoot",
       description:
-        "[READ] Get the latest troubleshoot for a domain. Official: GET /domains/{domain}/troubleshoots/latest",
+        "Get the most recent CDN troubleshoot run for a domain. Returns diagnostic results without triggering a new check. If no recent run exists or it is stale, call create_troubleshoot.",
       inputSchema: z.object({ domain: DomainNameSchema }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
@@ -54,13 +54,13 @@ export function registerTroubleshootTools(server: McpServer, ctx: ToolContext): 
     {
       title: "Create CDN troubleshoot",
       description:
-        "[WRITE] Start a new troubleshoot for a domain. Official: POST /domains/{domain}/troubleshoots. Body fields beyond empty POST are UNKNOWN / NOT DOCUMENTED in product samples — send empty object unless you have verified fields.",
+        "Start a new CDN diagnostic troubleshoot run for a domain. Triggers an asynchronous diagnostic check on ArvanCloud; defaults to sending an empty JSON body. Poll get_latest_troubleshoot or list_troubleshoots afterwards to inspect results.",
       inputSchema: z.object({
         domain: DomainNameSchema,
         body: z
           .record(z.string(), z.unknown())
           .optional()
-          .describe("Optional JSON body if documented for your use case"),
+          .describe("Optional JSON request body (omit or pass {} unless verified fields are required)"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },

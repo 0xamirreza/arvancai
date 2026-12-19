@@ -45,13 +45,17 @@ export function assertWritable(client: { readOnly: boolean }): void {
   }
 }
 
+const WRITE_VERBS =
+  "create|update|delete|set|write|purge|remove|put|post|patch|deploy|undeploy|enable|disable|import|add|run|execute|exec|apply|start|stop|restart|reboot|power|trigger|reprioritize|attach|detach|assign|unassign|revoke|rotate|reset|restore|migrate|scale|upload|send|modify|replace|upsert";
+const WRITE_PREFIX_RE = new RegExp(`^(${WRITE_VERBS})($|[_-])`, "i");
+const WRITE_SUFFIX_RE = new RegExp(`[_-](${WRITE_VERBS})$`, "i");
+const WRITE_INFIX_RE = new RegExp(`[_-](${WRITE_VERBS})[_-]`, "i");
+
 /** Heuristic: bridged official tools that look write-like under read-only mode. */
 export function isLikelyWriteToolName(name: string): boolean {
   return (
-    /^(create|update|delete|set|write|purge|remove|put|post|patch|deploy|enable|disable|import|add)/i.test(
-      name,
-    ) ||
-    /_(create|update|delete|set|write|purge|remove|put|import|add)$/i.test(name) ||
-    /_(create|update|delete|set|write|purge|remove|import)_/i.test(name)
+    WRITE_PREFIX_RE.test(name) ||
+    WRITE_SUFFIX_RE.test(name) ||
+    WRITE_INFIX_RE.test(name)
   );
 }

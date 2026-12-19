@@ -14,9 +14,9 @@ export function registerDbaasTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "List DBaaS flavors",
       description:
-        "[READ] OpenAPI IaaS 1.0: GET /regions/{region}/databases/flavors (ecc/v1).",
+        "List managed database (DBaaS) flavors available in a region (IaaS v1). Returns datastore types and flavor references. Call this before create_database to obtain valid datastoreType and flavorRef values.",
       inputSchema: z.object({ region: RegionSchema }),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async ({ region }) => {
       try {
@@ -37,13 +37,19 @@ export function registerDbaasTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Create DBaaS instance",
       description:
-        "[WRITE] OpenAPI IaaS 1.0 CreateDatabaseRequest: POST /regions/{region}/databases with datastoreType + flavorRef from list_database_flavors — do not invent values.",
+        "Provision a new managed database instance in a region (IaaS v1). Creates billable database infrastructure immediately. Obtain valid datastoreType and flavorRef values from list_database_flavors — never invent values.",
       inputSchema: z.object({
         region: RegionSchema,
-        datastoreType: z.string().min(1),
-        flavorRef: z.string().min(1),
+        datastoreType: z
+          .string()
+          .min(1)
+          .describe("Database engine/datastore type obtained from list_database_flavors"),
+        flavorRef: z
+          .string()
+          .min(1)
+          .describe("Database flavor reference ID obtained from list_database_flavors — never invent or guess IDs"),
       }),
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (args) => {
       try {

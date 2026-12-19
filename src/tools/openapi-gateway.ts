@@ -3,9 +3,12 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import type { ArvanCloudClient } from "../client/arvancloud-client.js";
 import { ArvanCloudError } from "../client/errors.js";
 import { findAllowedOp, loadAllowlist, normalizePath, type Allowlist } from "../openapi/allowlist.js";
+import { RegionSchema, ZoneSchema } from "../schemas/common.js";
 import { toolError, toolResult } from "./helpers.js";
 
-const MethodSchema = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]);
+const MethodSchema = z
+  .enum(["GET", "POST", "PUT", "PATCH", "DELETE"])
+  .describe("HTTP method for the OpenAPI operation: GET, POST, PUT, PATCH, or DELETE");
 
 type InvokeArgs = {
   method: z.infer<typeof MethodSchema>;
@@ -57,23 +60,29 @@ function registerInvoker(
       .string()
       .min(1)
       .describe(
-        `Concrete path matching OpenAPI ${allowlist.source} (fill path params). Example templates exist in docs/discovery/openapi/.`,
+        `Concrete path matching the ${allowlist.product} OpenAPI allowlist (fill path params; dot-segments and encoded traversal are rejected)`,
       ),
-    query: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
-    body: z.unknown().optional(),
+    query: z
+      .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+      .optional()
+      .describe("Optional query string key/value parameters (string, number, or boolean values)"),
+    body: z
+      .unknown()
+      .optional()
+      .describe("Optional JSON request body for POST, PUT, or PATCH operations (ignored on GET/DELETE)"),
   };
   if (opts.needsZone) {
-    shape.zone = z.string().min(1).describe("CaaS zone e.g. ir-tbz-sh1 or ir-thr-ba1");
+    shape.zone = ZoneSchema;
   }
   if (opts.needsRegion) {
-    shape.region = z.string().min(1).describe("Region code for ecc.{region}.arvanapis.ir/v3");
+    shape.region = RegionSchema;
   }
 
   server.registerTool(
     opts.name,
     {
       title: opts.title,
-      description: `${opts.description} Allowlist: ${allowlist.operations.length} ops from ${allowlist.source} (${allowlist.title ?? opts.product} ${allowlist.version ?? ""}). Rejects unknown paths — does not invent APIs.`,
+      description: `${opts.description} Validates method and path against ${allowlist.operations.length} allowlisted ${opts.product} OpenAPI (${allowlist.version ?? "latest"}) operations and rejects unknown or traversal paths. Blocked for non-GET methods when ARVANCLOUD_READ_ONLY=1; confirm destructive DELETE/write calls before invoking.`,
       inputSchema: z.object(shape),
       annotations: {
         readOnlyHint: false,
@@ -116,7 +125,7 @@ export function registerOpenApiGatewayTools(server: McpServer, client: ArvanClou
     title: "Invoke CDN OpenAPI operation",
     product: "cdn",
     description:
-      "[OPENAPI] Call any path from CDN OpenAPI 4.181.3 on napi.../cdn/4.0. Prefer named CDN tools when available.",
+      "Execute an allowlisted CDN v4.0 OpenAPI request on napi.arvancloud.ir/cdn/4.0. Prefer dedicated named CDN/DNS/security/report tools when available.",
     execute: ({ method, path, query, body }) =>
       client.cdnRequest(path.replace(/^\//, ""), {
         method,
@@ -131,7 +140,7 @@ export function registerOpenApiGatewayTools(server: McpServer, client: ArvanClou
     title: "Invoke Object Storage management OpenAPI",
     product: "storage",
     description:
-      "[OPENAPI] Call storage.arvanapis.ir management API (OpenAPI storage/1.0.0). Paths are /v1/...; base already includes /v1 so /v1 is stripped.",
+      "Execute an allowlisted Storage management API request on storage.arvanapis.ir/v1 (strips leading /v1 if present; uses Machine User API key, not S3 HMAC). Prefer dedicated storage tools when available.",
     execute: ({ method, path, query, body }) => {
       const relative = stripPrefix(path, "/v1").replace(/^\//, "");
       return client.storageApiRequest(relative, {
@@ -148,7 +157,7 @@ export function registerOpenApiGatewayTools(server: McpServer, client: ArvanClou
     title: "Invoke IaaS OpenAPI v1 (ecc/v1)",
     product: "iaas_v1",
     description:
-      "[OPENAPI] Call napi.../ecc/v1 paths from iaas-1.0.json (servers, networks, float-ips, databases, …). Use concrete paths e.g. /regions/ir-thr-c2/servers.",
+      "Execute an allowlisted IaaS v1 request on napi.arvancloud.ir/ecc/v1 (e.g. /regions/ir-thr-c2/servers). Prefer dedicated named Cloud Server/DBaaS tools when available, and use invoke_iaas_v3_api for v3 endpoints.",
     execute: ({ method, path, query, body }) =>
       client.eccRequest(path.replace(/^\//, ""), {
         method,
@@ -164,7 +173,7 @@ export function registerOpenApiGatewayTools(server: McpServer, client: ArvanClou
     product: "iaas_v3",
     needsRegion: true,
     description:
-      "[OPENAPI] Call ecc.{region}.arvanapis.ir/v3 paths from iaas-3.0.0.yaml (servers, volumes, firewalls, networks, …).",
+      "Execute an allowlisted IaaS v3 request on ecc.{region}.arvanapis.ir/v3 (servers, volumes, firewalls, networks). Prefer list_servers_v3/list_flavors when sufficient, and use invoke_iaas_v1_api for legacy ecc/v1 endpoints.",
     execute: ({ method, path, query, body, region }) => {
       if (!region) throw new ArvanCloudError("validation", "region is required for IaaS v3");
       return client.eccV3Request(region, path.replace(/^\//, ""), {
@@ -180,7 +189,8 @@ export function registerOpenApiGatewayTools(server: McpServer, client: ArvanClou
     name: "invoke_vod_api",
     title: "Invoke VOD OpenAPI",
     product: "vod",
-    description: "[OPENAPI] Full Arvan VOD 2.0 surface (channels, videos, files, reports, …).",
+    description:
+      "Execute an allowlisted VOD 2.0 OpenAPI request on napi.arvancloud.ir/vod/2.0 (channels, videos, files, reports). Prefer dedicated named VOD tools when available.",
     execute: ({ method, path, query, body }) =>
       client.vodRequest(path.replace(/^\//, ""), {
         method,
@@ -194,7 +204,8 @@ export function registerOpenApiGatewayTools(server: McpServer, client: ArvanClou
     name: "invoke_live_api",
     title: "Invoke LIVE OpenAPI",
     product: "live",
-    description: "[OPENAPI] Full Arvan LIVE 2.0 surface (streams, watermarks, reports, metrics).",
+    description:
+      "Execute an allowlisted LIVE 2.0 OpenAPI request on napi.arvancloud.ir/live/2.0 (streams, watermarks, reports, metrics). Prefer dedicated named LIVE tools when available.",
     execute: ({ method, path, query, body }) =>
       client.liveRequest(path.replace(/^\//, ""), {
         method,
@@ -208,7 +219,8 @@ export function registerOpenApiGatewayTools(server: McpServer, client: ArvanClou
     name: "invoke_vads_api",
     title: "Invoke Video Ads OpenAPI",
     product: "vads",
-    description: "[OPENAPI] Full VADS 2.0 surface (channels, campaigns, ads, transactions).",
+    description:
+      "Execute an allowlisted Video Ads (VADS 2.0) OpenAPI request on napi.arvancloud.ir/vads/2.0 (channels, campaigns, ads, transactions). Prefer dedicated named VADS tools when available.",
     execute: ({ method, path, query, body }) =>
       client.vadsRequest(path.replace(/^\//, ""), {
         method,
@@ -222,7 +234,8 @@ export function registerOpenApiGatewayTools(server: McpServer, client: ArvanClou
     name: "invoke_edge_api",
     title: "Invoke Edge Computing OpenAPI",
     product: "edge",
-    description: "[OPENAPI] Full Edge Computing 1.8.1 surface on edge-computing/v1.",
+    description:
+      "Execute an allowlisted Edge Computing request on napi.arvancloud.ir/edge-computing/v1. Prefer dedicated named Edge tools when available.",
     execute: ({ method, path, query, body }) =>
       client.edgeRequest(path.replace(/^\//, ""), {
         method,
@@ -238,7 +251,7 @@ export function registerOpenApiGatewayTools(server: McpServer, client: ArvanClou
     product: "caas",
     needsZone: true,
     description:
-      "[OPENAPI] Full Arvan CaaS 1.25 (Kubernetes-style) on caas/v2/zones/{zone}. Pass concrete path e.g. /api/v1/namespaces/my-ns/pods.",
+      "Execute an allowlisted Cloud Container (CaaS) Kubernetes-style request on caas/v2/zones/{zone} (e.g. /api/v1/namespaces/my-ns/pods). Prefer dedicated named CaaS read tools when available.",
     execute: ({ method, path, query, body, zone }) => {
       if (!zone) throw new ArvanCloudError("validation", "zone is required for CaaS");
       return client.caasRequest(zone, path.replace(/^\//, ""), {
@@ -255,7 +268,7 @@ export function registerOpenApiGatewayTools(server: McpServer, client: ArvanClou
     title: "Invoke AI-as-a-Service OpenAPI",
     product: "aiaas",
     description:
-      "[OPENAPI] Full ai-ml-backend 1.0 on /ai/v1. Paths may be /endpoints or /ai/v1/datasets — /ai/v1 prefix is stripped when present.",
+      "Execute an allowlisted AI-as-a-Service request on napi.arvancloud.ir/ai/v1 (strips leading /ai/v1 if present). Prefer dedicated named AIaaS tools when available.",
     execute: ({ method, path, query, body }) => {
       const relative = stripPrefix(path, "/ai/v1").replace(/^\//, "");
       return client.aiaasRequest(relative, {

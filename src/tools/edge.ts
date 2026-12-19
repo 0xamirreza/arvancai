@@ -3,24 +3,26 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import type { ToolContext } from "./helpers.js";
 import { toolError, toolResult } from "./helpers.js";
 
-/**
- * Edge Computing — OpenAPI https://www.arvancloud.ir/api/ec/1.0 (ec-1.0.yaml)
- * Base default: https://napi.arvancloud.ir/edge-computing/v1
- */
+const EdgeComputeIdSchema = z
+  .string()
+  .min(1)
+  .describe("Exact Edge Compute app ID obtained from list_edge_computes — never invent or guess IDs");
+
+/** Edge Computing tools. */
 export function registerEdgeTools(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
     "list_edge_computes",
     {
       title: "List Edge Computes",
       description:
-        "[READ] OpenAPI Edge Computing: GET /edge-computes (optional query: application, q, page, per_page).",
+        "List Edge Computing applications in the account with optional filtering and pagination. Returns app summaries and exact IDs. Call this first to obtain edge_compute_id values before inspecting routes, deployments, or env variables.",
       inputSchema: z.object({
-        application: z.string().optional(),
-        q: z.string().optional(),
-        page: z.number().int().positive().optional(),
-        per_page: z.number().int().positive().optional(),
+        application: z.string().optional().describe("Optional application name filter"),
+        q: z.string().optional().describe("Optional search query string"),
+        page: z.number().int().positive().optional().describe("1-based page number to retrieve"),
+        per_page: z.number().int().positive().optional().describe("Number of Edge Compute items per page"),
       }),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async (args) => {
       try {
@@ -46,9 +48,10 @@ export function registerEdgeTools(server: McpServer, ctx: ToolContext): void {
     "get_edge_compute",
     {
       title: "Get Edge Compute",
-      description: "[READ] OpenAPI: GET /edge-computes/{edgeComputeId}",
-      inputSchema: z.object({ edge_compute_id: z.string().min(1) }),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      description:
+        "Get configuration and status of one Edge Compute application by ID. Returns app metadata; returns not_found if the ID does not exist. Obtain exact edge_compute_id values from list_edge_computes.",
+      inputSchema: z.object({ edge_compute_id: EdgeComputeIdSchema }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async ({ edge_compute_id }) => {
       try {
@@ -68,9 +71,10 @@ export function registerEdgeTools(server: McpServer, ctx: ToolContext): void {
     "list_edge_routes",
     {
       title: "List Edge Compute routes",
-      description: "[READ] OpenAPI: GET /edge-computes/{edgeComputeId}/routes",
-      inputSchema: z.object({ edge_compute_id: z.string().min(1) }),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      description:
+        "List URL routing rules attached to an Edge Compute application. Returns route IDs, domains, URL patterns, and active/inactive statuses. Call this first to obtain route_id values before update_edge_route or delete_edge_route.",
+      inputSchema: z.object({ edge_compute_id: EdgeComputeIdSchema }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async ({ edge_compute_id }) => {
       try {
@@ -91,14 +95,19 @@ export function registerEdgeTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Create Edge Computing route",
       description:
-        "[WRITE] OpenAPI Route schema: POST /edge-computes/{edgeComputeId}/routes — required domain, url, status (active|inactive).",
+        "Create a URL route binding an Edge Compute app to a CDN domain path pattern. Immediately directs matching requests to the Edge Compute app when status is active. Check existing routes with list_edge_routes first to avoid conflicts.",
       inputSchema: z.object({
-        edge_compute_id: z.string().min(1),
-        domain: z.string().min(1),
-        url: z.string().min(1).describe("Path pattern / uri-template e.g. /app/*"),
-        status: z.enum(["active", "inactive"]),
+        edge_compute_id: EdgeComputeIdSchema,
+        domain: z
+          .string()
+          .min(1)
+          .describe("Apex or registered CDN domain name without protocol or path (e.g. example.com)"),
+        url: z.string().min(1).describe("URL path pattern / URI template to match (e.g. /app/*)"),
+        status: z
+          .enum(["active", "inactive"])
+          .describe("Route state: active (handles matching traffic) or inactive (disabled)"),
       }),
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (args) => {
       try {
@@ -121,15 +130,25 @@ export function registerEdgeTools(server: McpServer, ctx: ToolContext): void {
     "update_edge_route",
     {
       title: "Update Edge Computing route",
-      description: "[WRITE] OpenAPI: PUT /edge-computes/{edgeComputeId}/routes/{route_id}",
+      description:
+        "Update an existing Edge Compute route's URL pattern, domain, or active/inactive status. Alters which edge requests invoke the app; returns an error if no fields are provided. Obtain route_id values from list_edge_routes first.",
       inputSchema: z.object({
-        edge_compute_id: z.string().min(1),
-        route_id: z.string().min(1),
-        url: z.string().optional(),
-        status: z.enum(["active", "inactive"]).optional(),
-        domain: z.string().optional(),
+        edge_compute_id: EdgeComputeIdSchema,
+        route_id: z
+          .string()
+          .min(1)
+          .describe("Exact route ID obtained from list_edge_routes — never invent or guess IDs"),
+        url: z.string().optional().describe("Updated URL path pattern (e.g. /app/*)"),
+        status: z
+          .enum(["active", "inactive"])
+          .optional()
+          .describe("Updated route state: active or inactive"),
+        domain: z
+          .string()
+          .optional()
+          .describe("Updated CDN domain name without protocol or path (e.g. example.com)"),
       }),
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (args) => {
       try {
@@ -156,10 +175,14 @@ export function registerEdgeTools(server: McpServer, ctx: ToolContext): void {
     "delete_edge_route",
     {
       title: "Delete Edge Computing route",
-      description: "[DESTRUCTIVE] OpenAPI: DELETE /edge-computes/{edgeComputeId}/routes/{route_id}",
+      description:
+        "Permanently delete a single Edge Compute route by ID. Irreversibly stops matching requests from routing to the Edge Compute app; operates on one exact route only. Verify edge_compute_id and route_id via list_edge_routes first.",
       inputSchema: z.object({
-        edge_compute_id: z.string().min(1),
-        route_id: z.string().min(1),
+        edge_compute_id: EdgeComputeIdSchema,
+        route_id: z
+          .string()
+          .min(1)
+          .describe("Exact route ID obtained from list_edge_routes — never invent or guess IDs"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     },
@@ -181,9 +204,10 @@ export function registerEdgeTools(server: McpServer, ctx: ToolContext): void {
     "list_edge_plans",
     {
       title: "List Edge Computing plans",
-      description: "[READ] OpenAPI: GET /plans",
+      description:
+        "List available Edge Computing service plans. Returns plan options and limits without modifying account settings.",
       inputSchema: z.object({}),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async () => {
       try {
@@ -198,9 +222,10 @@ export function registerEdgeTools(server: McpServer, ctx: ToolContext): void {
     "list_edge_templates",
     {
       title: "List Edge Computing templates",
-      description: "[READ] OpenAPI: GET /templates",
+      description:
+        "List starter templates available for Edge Computing applications. Returns template definitions without creating or modifying apps.",
       inputSchema: z.object({}),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async () => {
       try {
@@ -217,9 +242,10 @@ export function registerEdgeTools(server: McpServer, ctx: ToolContext): void {
     "get_edge_namespace",
     {
       title: "Get Edge namespace settings",
-      description: "[READ] OpenAPI: GET /namespace",
+      description:
+        "Get account-level Edge Computing namespace settings. Returns namespace metadata used when deploying Edge Compute apps with deploy_edge_compute.",
       inputSchema: z.object({}),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async () => {
       try {
@@ -236,9 +262,10 @@ export function registerEdgeTools(server: McpServer, ctx: ToolContext): void {
     "list_edge_deployments",
     {
       title: "List Edge Compute deployments",
-      description: "[READ] OpenAPI: GET /edge-computes/{edgeComputeId}/deployments",
-      inputSchema: z.object({ edge_compute_id: z.string().min(1) }),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      description:
+        "List deployment history for one Edge Compute application. Returns deployment records and statuses. Obtain exact edge_compute_id values from list_edge_computes.",
+      inputSchema: z.object({ edge_compute_id: EdgeComputeIdSchema }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async ({ edge_compute_id }) => {
       try {
@@ -258,9 +285,10 @@ export function registerEdgeTools(server: McpServer, ctx: ToolContext): void {
     "list_edge_env_variables",
     {
       title: "List Edge Compute env variables",
-      description: "[READ] OpenAPI: GET /edge-computes/{edgeComputeId}/env-variables",
-      inputSchema: z.object({ edge_compute_id: z.string().min(1) }),
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      description:
+        "List environment variables configured on one Edge Compute application. Returns variable keys and metadata; obtain exact edge_compute_id values from list_edge_computes before calling or updating via set_edge_env_variable.",
+      inputSchema: z.object({ edge_compute_id: EdgeComputeIdSchema }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
     },
     async ({ edge_compute_id }) => {
       try {
@@ -281,15 +309,15 @@ export function registerEdgeTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Set Edge Compute env variable",
       description:
-        "[WRITE] OpenAPI EnvVariable: POST /edge-computes/{edgeComputeId}/env-variables — key, value, type (string|json), is_secret.",
+        "Add or set an environment variable on an Edge Compute application. Modifies runtime configuration for that app; inspect existing keys with list_edge_env_variables and verify edge_compute_id via list_edge_computes first.",
       inputSchema: z.object({
-        edge_compute_id: z.string().min(1),
-        key: z.string().min(1),
-        value: z.string(),
-        type: z.enum(["string", "json"]),
-        is_secret: z.boolean(),
+        edge_compute_id: EdgeComputeIdSchema,
+        key: z.string().min(1).describe("Environment variable name"),
+        value: z.string().describe("Environment variable value (serialized JSON string if type=json)"),
+        type: z.enum(["string", "json"]).describe("Value type: string or json"),
+        is_secret: z.boolean().describe("True to mark the variable as a secret value"),
       }),
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (args) => {
       try {
@@ -318,14 +346,14 @@ export function registerEdgeTools(server: McpServer, ctx: ToolContext): void {
     {
       title: "Deploy Edge Compute",
       description:
-        "[WRITE] OpenAPI: POST /edge-computes/deploy — required name, bundled_code; optional namespace, tag.",
+        "Deploy bundled code to create or update an Edge Compute application. Publishes a new deployment immediately; check existing apps with list_edge_computes and namespace settings with get_edge_namespace first.",
       inputSchema: z.object({
-        name: z.string().min(1),
-        bundled_code: z.string().min(1),
-        namespace: z.string().optional(),
-        tag: z.string().optional(),
+        name: z.string().min(1).describe("Target Edge Compute application name"),
+        bundled_code: z.string().min(1).describe("Bundled JavaScript source code to deploy"),
+        namespace: z.string().optional().describe("Optional Edge namespace (from get_edge_namespace)"),
+        tag: z.string().optional().describe("Optional deployment tag label"),
       }),
-      annotations: { readOnlyHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
     async (args) => {
       try {
